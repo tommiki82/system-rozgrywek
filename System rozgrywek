@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>System rozgrywek</title>
+<link rel="manifest" href="manifest.json">
+<script>
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('service-worker.js');
+    });
+  }
+</script>
+<style>
+  :root {
+    --red: #b91c1c;
+    --blue: #1e3a8a;
+    --bg: #ffffff;
+    --muted: #6b7280;
+    --line: #e5e7eb;
+  }
+  body {
+    font-family: system-ui, Arial, sans-serif;
+    margin: 0;
+    background: var(--bg);
+    color: #111827;
+  }
+  .wrap {
+    max-width: 1100px;
+    margin: 0 auto;
+    padding: 20px;
+  }
+  h1 {
+    color: var(--red);
+    margin-bottom: 6px;
+  }
+  .muted {
+    color: var(--muted);
+    font-size: 14px;
+    margin-bottom: 16px;
+  }
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    margin-bottom: 16px;
+  }
+  button, select, input[type="text"], input[type="number"] {
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    padding: 8px 10px;
+    font-size: 14px;
+  }
+  button {
+    background: var(--blue);
+    color: #fff;
+    cursor: pointer;
+    border: none;
+  }
+  button:hover { opacity: 0.9; }
+  button.ghost {
+    background: #fff;
+    color: var(--blue);
+    border: 1px solid var(--blue);
+  }
+  .card {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px;
+    margin-bottom: 16px;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+  }
+  .section-title {
+    font-weight: 700;
+    color: var(--blue);
+    margin-bottom: 8px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  th, td {
+    border-bottom: 1px solid var(--line);
+    padding: 6px;
+    text-align: center;
+    font-size: 14px;
+  }
+  th {
+    background: #f3f4f6;
+    color: var(--blue);
+  }
+  .round {
+    border: 1px dashed var(--line);
+    border-radius: 8px;
+    padding: 10px;
+    margin-bottom: 10px;
+  }
+  .match {
+    display: grid;
+    grid-template-columns: 1fr 50px 50px 1fr;
+    align-items: center;
+    gap: 6px;
+  }
+  .team { text-align: right; }
+  .footer {
+    font-size: 12px;
+    color: var(--muted);
+    margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>System rozgrywek (3–20) – każdy z każdym</h1>
+  <div class="muted">Punktacja: wygrana 2, remis 1, porażka 0. Działa offline.</div>
+
+  <div class="row">
+    <label>Liczba drużyn:</label>
+    <select id="teamCount"></select>
+    <button id="makeTeams">Utwórz listę drużyn</button>
+    <button id="gen" class="ghost">Generuj terminarz</button>
+    <button id="save" class="ghost">Zapisz</button>
+    <button id="load" class="ghost">Wczytaj</button>
+    <button id="clear" class="ghost">Wyczyść</button>
+  </div>
+
+  <div id="teamsCard" class="card" style="display:none">
+    <div class="section-title">Drużyny</div>
+    <div id="teams"></div>
+  </div>
+
+  <div id="fixturesCard" class="card" style="display:none">
+    <div class="section-title">Terminarz</div>
+    <div id="fixtures"></div>
+  </div>
+
+  <div id="tableCard" class="card" style="display:none">
+    <div class="section-title">Tabela</div>
+    <div id="tableWrap"></div>
+    <div class="footer">💾 Dane zapisywane są lokalnie w przeglądarce (localStorage).</div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const teamCount = document.getElementById('teamCount');
+  for(let i=3;i<=20;i++){
+    const opt=document.createElement('option');
+    opt.value=i; opt.textContent=i;
+    teamCount.appendChild(opt);
+  }
+  teamCount.value=10;
+  const state={n:10,teams:[],matches:[]};
+
+  const teamsEl=document.getElementById('teams');
+  const teamsCard=document.getElementById('teamsCard');
+  const fixturesEl=document.getElementById('fixtures');
+  const fixturesCard=document.getElementById('fixturesCard');
+  const tableWrap=document.getElementById('tableWrap');
+  const tableCard=document.getElementById('tableCard');
+
+  document.getElementById('makeTeams').onclick=()=>{
+    const n=parseInt(teamCount.value,10);
+    state.n=n;
+    teamsEl.innerHTML='';
+    for(let i=0;i<n;i++){
+      const inp=document.createElement('input');
+      inp.type='text';
+      inp.value='Drużyna '+(i+1);
+      inp.dataset.idx=i;
+      inp.oninput=()=>{state.teams[i]={name:inp.value};};
+      teamsEl.appendChild(inp);
+      teamsEl.appendChild(document.createElement('br'));
+    }
+    state.teams=Array.from({length:n},(_,i)=>({name:'Drużyna '+(i+1)}));
+    teamsCard.style.display='block';
+    fixturesCard.style.display='none';
+    tableCard.style.display='none';
+  };
+
+  function berger(n){
+    let odd=(n%2===1);
+    let m=odd?n+1:n;
+    let arr=Array.from({length:m},(_,i)=>i<n?i:null);
+    let rounds=m-1,half=m/2,res=[];
+    for(let r=0;r<rounds;r++){
+      const pairs=[];
+      for(let i=0;i<half;i++){
+        const a=arr[i],b=arr[m-1-i];
+        if(a!==null&&b!==null)pairs.push({home:a,away:b});
+      }
+      res.push(pairs);
+      arr=[arr[0],arr[m-1],...arr.slice(1,m-1)];
+    }
+    return res;
+  }
+
+  document.getElementById('gen').onclick=()=>{
+    const n=state.n;
+    const rounds=berger(n);
+    const matches=[];
+    let rNo=1;
+    for(const round of rounds){
+      for(const m of round){
+        matches.push({r:rNo,home:m.home,away:m.away,gh:'',ga:''});
+      }
+      rNo++;
+    }
+    state.matches=matches;
+    renderFixtures();
+    renderTable();
+    saveState();
+  };
+
+  function renderFixtures(){
+    fixturesEl.innerHTML='';
+    const rounds={};
+    for(const m of state.matches){
+      if(!rounds[m.r])rounds[m.r]=[];
+      rounds[m.r].push(m);
+    }
+    for(const [r,list] of Object.entries(rounds)){
+      const box=document.createElement('div');
+      box.className='round';
+      const h=document.createElement('div');
+      h.textContent='Kolejka '+r;
+      box.appendChild(h);
+      for(const m of list){
+        const row=document.createElement('div');
+        row.className='match';
+        const hT=document.createElement('div');hT.className='team';hT.textContent=state.teams[m.home]?.name;
+        const gh=document.createElement('input');gh.type='number';gh.value=m.gh;
+        const ga=document.createElement('input');ga.type='number';ga.value=m.ga;
+        const aT=document.createElement('div');aT.textContent=state.teams[m.away]?.name;
+        gh.oninput=()=>{m.gh=gh.value;renderTable();saveState();};
+        ga.oninput=()=>{m.ga=ga.value;renderTable();saveState();};
+        row.append(hT,gh,ga,aT);
+        box.appendChild(row);
+      }
+      fixturesEl.appendChild(box);
+    }
+    fixturesCard.style.display='block';
+  }
+
+  function renderTable(){
+    const n=state.n;
+    const stats=Array.from({length:n},(_,i)=>({name:state.teams[i]?.name||'',M:0,Z:0,R:0,P:0,BZ:0,BS:0,Pkt:0}));
+    for(const m of state.matches){
+      const gh=Number(m.gh),ga=Number(m.ga);
+      if(isNaN(gh)||isNaN(ga))continue;
+      const h=stats[m.home],a=stats[m.away];
+      h.M++;a.M++;h.BZ+=gh;h.BS+=ga;a.BZ+=ga;a.BS+=gh;
+      if(gh>ga){h.Z++;a.P++;h.Pkt+=2;}
+      else if(gh<ga){a.Z++;h.P++;a.Pkt+=2;}
+      else{h.R++;a.R++;h.Pkt++;a.Pkt++;}
+    }
+    stats.forEach(s=>s.GD=s.BZ-s.BS);
+    stats.sort((a,b)=>b.Pkt-a.Pkt||b.GD-a.GD||b.BZ-a.BZ||a.name.localeCompare(b.name,'pl'));
+    let html='<table><tr><th>M</th><th>Zespół</th><th>Rozegrane</th><th>Z</th><th>R</th><th>P</th><th>BZ</th><th>BS</th><th>+/-</th><th>Pkt</th></tr>';
+    stats.forEach((s,i)=>{html+=`<tr><td>${i+1}</td><td>${s.name}</td><td>${s.M}</td><td>${s.Z}</td><td>${s.R}</td><td>${s.P}</td><td>${s.BZ}</td><td>${s.BS}</td><td>${s.GD}</td><td><b>${s.Pkt}</b></td></tr>`});
+    html+='</table>';
+    tableWrap.innerHTML=html;
+    tableCard.style.display='block';
+  }
+
+  function saveState(){
+    localStorage.setItem('turniej_3_20_single',JSON.stringify(state));
+  }
+  function loadState(){
+    const raw=localStorage.getItem('turniej_3_20_single');
+    if(!raw)return;
+    Object.assign(state,JSON.parse(raw));
+    teamCount.value=state.n;
+    teamsCard.style.display='block';
+    renderFixtures();
+    renderTable();
+  }
+
+  document.getElementById('save').onclick=()=>{saveState();alert('Zapisano!');};
+  document.getElementById('load').onclick=()=>{loadState();};
+  document.getElementById('clear').onclick=()=>{if(confirm('Wyczyścić wyniki?')){state.matches.forEach(m=>{m.gh='';m.ga='';});renderFixtures();renderTable();saveState();}};
+})();
+</script>
+</body>
+</html>
